@@ -5,6 +5,7 @@ import java.time.ZonedDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class LimiterEngineTest {
@@ -58,31 +59,37 @@ class LimiterEngineTest {
         val state = LimiterState(clock.now().toLocalDate(), usedSecondsToday = 1800, appInForeground = true)
         val allowance = LimiterAllowance(30)
 
-        // Session 1: 5 min -> cooldown is sessionCount + 1 = 1 + 1 = 2 min (120s)
-        val result = LimiterEngine.reduce(state, allowance, LimiterSettings(), clock, LimiterEvent.DurationChosen(5))
+        // Session 1: 5 min -> W(1) with p=1.20 is 2.495 min (150s)
+        val waitSeconds = LimiterEngine.calculateWaitSeconds(5, 1, 1.20)
+        assertEquals(150L, waitSeconds)
+
+        val result = LimiterEngine.reduce(state, allowance, LimiterSettings(), clock, LimiterEvent.DurationChosen(5, waitSeconds))
 
         assertEquals(1, result.state.sessionCount)
         assertEquals(LimiterPhase.Cooldown, result.state.phase)
         assertEquals(5, result.state.sessionMinutes)
         assertEquals(0L, result.state.usedSecondsToday)
-        assertEquals(now.toInstant().plusSeconds(120), result.state.cooldownEndsAt)
-        assertEquals(LimiterAction.ShowCooldown(now.toInstant().plusSeconds(120)), result.action)
+        assertEquals(now.toInstant().plusSeconds(150), result.state.cooldownEndsAt)
+        assertEquals(LimiterAction.ShowCooldown(now.toInstant().plusSeconds(150)), result.action)
     }
 
     @Test
     fun `choosing 15 minute duration calculates dynamic cooldown based on session count`() {
         val clock = FakeClock(now)
-        // Session count already 1, next is 2: cooldown is 5 + 2 * (2 - 1) = 7 min (420s)
+        // Session count already 1, next is 2: 15-min wait is 2 * W(2). With p=1.20: 2 * 4.093 min = 491s
+        val waitSeconds15 = LimiterEngine.calculateWaitSeconds(15, 2, 1.20)
+        assertEquals(491L, waitSeconds15)
+
         val state = LimiterState(clock.now().toLocalDate(), usedSecondsToday = 300, sessionCount = 1, sessionMinutes = 5, appInForeground = true)
         val allowance = LimiterAllowance(30)
 
-        val result = LimiterEngine.reduce(state, allowance, LimiterSettings(), clock, LimiterEvent.DurationChosen(15))
+        val result = LimiterEngine.reduce(state, allowance, LimiterSettings(), clock, LimiterEvent.DurationChosen(15, waitSeconds15))
 
         assertEquals(2, result.state.sessionCount)
         assertEquals(LimiterPhase.Cooldown, result.state.phase)
         assertEquals(15, result.state.sessionMinutes)
         assertEquals(0L, result.state.usedSecondsToday)
-        assertEquals(now.toInstant().plusSeconds(420), result.state.cooldownEndsAt)
+        assertEquals(now.toInstant().plusSeconds(491), result.state.cooldownEndsAt)
     }
 
     @Test
@@ -174,12 +181,55 @@ class LimiterEngineTest {
     }
 
     @Test
-    fun `cooldown is capped at configured maximum`() {
+    fun `cooldown grows without maximum cap when session count is high`() {
         val clock = FakeClock(now)
-        val state = LimiterState(clock.now().toLocalDate(), usedSecondsToday = 1800, sessionCount = 60, appInForeground = true)
-        val result = LimiterEngine.reduce(state, LimiterAllowance(30), LimiterSettings(maximumCooldownMinutes = 30), clock, LimiterEvent.DurationChosen(5))
+        val state = LimiterState(clock.now().toLocalDate(), usedSecondsToday = 1800, sessionCount = 59, appInForeground = true)
+        val wait60 = LimiterEngine.calculateWaitSeconds(5, 60, 1.20)
 
-        assertEquals(now.toInstant().plusSeconds(30 * 60L), result.state.cooldownEndsAt)
+        // Session 60 wait time exceeds 30 minutes (1800s) because max cap is removed
+        assertTrue("Expected wait time to exceed 1800s but was $wait60", wait60 > 1800L)
+
+        val result = LimiterEngine.reduce(state, LimiterAllowance(30), LimiterSettings(), clock, LimiterEvent.DurationChosen(5, wait60))
+
+        assertEquals(now.toInstant().plusSeconds(wait60), result.state.cooldownEndsAt)
+    }
+
+    @Test
+    fun `waiting time equation calculates exact fractional minutes for 5-min and 15-min sessions`() {
+        // n = 1, p = 1.20
+        // W(1) = 1.0 + [3.5^1.2 - 2.5^1.2] = 2.495 min -> 150 seconds
+        val wait5_p12 = LimiterEngine.calculateWaitSeconds(5, 1, 1.20)
+        assertEquals(150L, wait5_p12)
+
+        // 15-min session is 2 * W(1) -> 300 seconds
+        val wait15_p12 = LimiterEngine.calculateWaitSeconds(15, 1, 1.20)
+        assertEquals(300L, wait15_p12)
+
+        // n = 1, p = 1.50
+        // W(1) = 1.0 + [3.5^1.5 - 2.5^1.5] = 3.595 min -> 216 seconds
+        val wait5_p15 = LimiterEngine.calculateWaitSeconds(5, 1, 1.50)
+        assertEquals(216L, wait5_p15)
+
+        // 15-min session is 2 * W(1) -> 431 seconds
+        val wait15_p15 = LimiterEngine.calculateWaitSeconds(15, 1, 1.50)
+        assertEquals(431L, wait15_p15)
+    }
+
+    @Test
+    fun `random exponent is always within 1_20 and 1_50`() {
+        repeat(100) {
+            val p = LimiterEngine.randomExponent()
+            assertTrue(p >= 1.20)
+            assertTrue(p < 1.50)
+        }
+    }
+
+    @Test
+    fun `formatWaitTime produces mm ss Option A format`() {
+        assertEquals("2m 30s", formatWaitTime(150))
+        assertEquals("5m 00s", formatWaitTime(300))
+        assertEquals("4m 06s", formatWaitTime(246))
+        assertEquals("8m 11s", formatWaitTime(491))
     }
 
     @Test

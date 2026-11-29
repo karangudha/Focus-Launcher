@@ -13,7 +13,7 @@ Focus Launcher replaces your phone's distracting grid of app icons with an inten
   - Designate distracting apps (e.g., social media, video feeds) as restricted.
   - Set a free daily allowance (e.g., 15 minutes/day).
   - Once the allowance is spent, opening the app triggers a duration picker (5 or 15 minutes).
-  - Enforces progressive cooldowns with an overlay pop-over between sessions.
+  - Enforces progressive cooldowns using a dynamic simulator equation: $W(n) = W_{\min} + a[(n+c)^p - c^p]$ with random $p \in [1.20, 1.50]$, $2\times$ multiplier for 15-minute sessions, exact button preview ($mm\text{ }ss$), and uncapped friction.
 - **Rule-Based Task Suggestions**: Automatically prioritizes high-value tasks without needing machine learning or heavy background processing.
 - **Friction-Free App Search**: Minimalist app drawer with real-time search so you can still reach all installed apps when you genuinely need them.
 - **100% Private & Offline**: Zero network permissions in `AndroidManifest.xml`. No tracking, no analytics, no external servers—all data resides strictly on your device.

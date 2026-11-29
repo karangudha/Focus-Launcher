@@ -3,6 +3,9 @@ package com.focuslauncher.limiter
 import java.time.Duration
 import java.time.Instant
 import java.time.ZonedDateTime
+import kotlin.math.pow
+import kotlin.math.roundToLong
+import kotlin.random.Random
 
 object LimiterEngine {
     private data class SettledState(val state: LimiterState, val action: LimiterAction)
@@ -90,8 +93,8 @@ object LimiterEngine {
                     return LimiterOutput(state, allowance, settled.action)
                 }
                 val sessionCount = state.sessionCount + 1
-                val waitMinutes = cooldownMinutes(event.minutes, sessionCount, settings.maximumCooldownMinutes)
-                val waitEndsAt = now.toInstant().plus(Duration.ofMinutes(waitMinutes.toLong()))
+                val waitSeconds = event.customWaitSeconds ?: calculateWaitSeconds(event.minutes, sessionCount)
+                val waitEndsAt = now.toInstant().plus(Duration.ofSeconds(waitSeconds))
                 state = state.copy(
                     sessionCount = sessionCount,
                     phase = LimiterPhase.Cooldown,
@@ -141,10 +144,34 @@ object LimiterEngine {
         return SettledState(state, action)
     }
 
-    private fun cooldownMinutes(sessionMinutes: Int, sessionCount: Int, maximum: Int): Int {
-        val calculated = if (sessionMinutes == 5) sessionCount + 1 else 5 + 2 * (sessionCount - 1)
-        return calculated.coerceAtLeast(0).coerceAtMost(maximum.coerceAtLeast(0))
+    /**
+     * Waiting-time equation:
+     * W(n) = W_min + a * [ (n + c)^p - c^p ]
+     *
+     * Parameters:
+     * - W_min = 1.0 (min)
+     * - a = 1.00
+     * - c = 2.5
+     * - p in [1.20, 1.50] (random per session calculation)
+     * - For 5-minute session: Wait time = W(n)
+     * - For 15-minute session: Wait time = 2 * W(n)
+     * - No maximum cap
+     *
+     * Returns the exact duration in seconds.
+     */
+    fun calculateWaitSeconds(
+        sessionMinutes: Int,
+        sessionCount: Int,
+        p: Double = randomExponent()
+    ): Long {
+        val n = sessionCount.toDouble()
+        val c = 2.5
+        val baseMinutes = 1.0 + ((n + c).pow(p) - c.pow(p))
+        val minutes = if (sessionMinutes == 15) 2.0 * baseMinutes else baseMinutes
+        return (minutes * 60.0).roundToLong().coerceAtLeast(1L)
     }
+
+    fun randomExponent(): Double = Random.nextDouble(1.20, 1.50)
 
     private fun activeLimitMinutes(state: LimiterState, allowance: LimiterAllowance): Int =
         state.sessionMinutes ?: allowance.currentMinutes
