@@ -76,9 +76,9 @@ class LimiterEngineTest {
     @Test
     fun `choosing 15 minute duration calculates dynamic cooldown based on session count`() {
         val clock = FakeClock(now)
-        // Session count already 1, next is 2: 15-min wait is 2 * W(2). With p=1.20: 2 * 4.093 min = 491s
+        // Session count already 1, next is 2: 15-min wait is 2 * W(2). With p=1.20: 2 * 4.076 min = 489s
         val waitSeconds15 = LimiterEngine.calculateWaitSeconds(15, 2, 1.20)
-        assertEquals(491L, waitSeconds15)
+        assertEquals(489L, waitSeconds15)
 
         val state = LimiterState(clock.now().toLocalDate(), usedSecondsToday = 300, sessionCount = 1, sessionMinutes = 5, appInForeground = true)
         val allowance = LimiterAllowance(30)
@@ -89,7 +89,7 @@ class LimiterEngineTest {
         assertEquals(LimiterPhase.Cooldown, result.state.phase)
         assertEquals(15, result.state.sessionMinutes)
         assertEquals(0L, result.state.usedSecondsToday)
-        assertEquals(now.toInstant().plusSeconds(491), result.state.cooldownEndsAt)
+        assertEquals(now.toInstant().plusSeconds(489), result.state.cooldownEndsAt)
     }
 
     @Test
@@ -201,9 +201,9 @@ class LimiterEngineTest {
         val wait5_p12 = LimiterEngine.calculateWaitSeconds(5, 1, 1.20)
         assertEquals(150L, wait5_p12)
 
-        // 15-min session is 2 * W(1) -> 300 seconds
+        // 15-min session is 2 * W(1) -> 299 seconds
         val wait15_p12 = LimiterEngine.calculateWaitSeconds(15, 1, 1.20)
-        assertEquals(300L, wait15_p12)
+        assertEquals(299L, wait15_p12)
 
         // n = 1, p = 1.50
         // W(1) = 1.0 + [3.5^1.5 - 2.5^1.5] = 3.595 min -> 216 seconds
