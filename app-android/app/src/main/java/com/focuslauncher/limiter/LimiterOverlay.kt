@@ -35,7 +35,9 @@ data class LimiterOverlayContent(
     val sessionCount: Int = 0,
     val sessionMinutes: Int? = null,
     val suggestion: String? = null,
-    val maximumCooldownMinutes: Int = LimiterSettings.DEFAULT_MAXIMUM_COOLDOWN_MINUTES
+    val maximumCooldownMinutes: Int = LimiterSettings.DEFAULT_MAXIMUM_COOLDOWN_MINUTES,
+    val waitSeconds5Min: Long = 0L,
+    val waitSeconds15Min: Long = 0L
 ) {
     enum class Mode { DurationPicker, Cooldown }
 }
@@ -64,11 +66,13 @@ fun LimiterOverlay(
                     Text(content.appName, style = MaterialTheme.typography.titleMedium)
                     Text("Your free time for today is used.", style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = 8.dp))
                     Spacer(Modifier.height(20.dp))
+                    val wait5 = if (content.waitSeconds5Min > 0L) content.waitSeconds5Min else LimiterEngine.calculateWaitSeconds(5, content.sessionCount + 1, 1.35)
+                    val wait15 = if (content.waitSeconds15Min > 0L) content.waitSeconds15Min else LimiterEngine.calculateWaitSeconds(15, content.sessionCount + 1, 1.35)
                     Button(onClick = { onChooseDuration(5) }, modifier = Modifier.fillMaxWidth()) {
-                        Text("5 minutes · then ${nextCooldown(content.sessionCount + 1, 5).coerceAtMost(content.maximumCooldownMinutes)} min wait")
+                        Text("5 minutes · then ${formatWaitTime(wait5)} wait")
                     }
                     Button(onClick = { onChooseDuration(15) }, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
-                        Text("15 minutes · then ${nextCooldown(content.sessionCount + 1, 15).coerceAtMost(content.maximumCooldownMinutes)} min wait")
+                        Text("15 minutes · then ${formatWaitTime(wait15)} wait")
                     }
                     Button(onClick = onBackToHome, modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                         Text("Back to home")
@@ -94,5 +98,8 @@ fun LimiterOverlay(
     }
 }
 
-private fun nextCooldown(sessionNumber: Int, sessionMinutes: Int): Int =
-    if (sessionMinutes == 5) sessionNumber + 1 else 5 + 2 * (sessionNumber - 1)
+fun formatWaitTime(seconds: Long): String {
+    val m = seconds / 60
+    val s = seconds % 60
+    return "%dm %02ds".format(m, s)
+}

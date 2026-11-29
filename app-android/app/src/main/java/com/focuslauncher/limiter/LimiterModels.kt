@@ -29,7 +29,7 @@ sealed interface LimiterEvent {
     data object AppCameToFront : LimiterEvent
     data object AppLeftFront : LimiterEvent
     data object TimeTick : LimiterEvent
-    data class DurationChosen(val minutes: Int) : LimiterEvent
+    data class DurationChosen(val minutes: Int, val customWaitSeconds: Long? = null) : LimiterEvent
     data object NeverMind : LimiterEvent
 }
 

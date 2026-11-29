@@ -187,12 +187,25 @@ No machine learning. Use deterministic rules in order:
 - **Cooldown:** the wait after a session during which the app cannot be used.
 - **Session counter (N):** number of sessions the user has started today for that app. Shared by the 5- and 15-minute options. Per app, not global (assumption).
 
-### 8.2 Cooldown rules
+### 8.2 Cooldown rules (Equation-based)
 
-- A 5-minute session number N is followed by a cooldown of **N minutes**: 1, 2, 3, 4 and so on.
-- A 15-minute session number N is followed by a cooldown of **3 + 2 x (N - 1) minutes**: 3, 5, 7, 9 and so on.
-- Because the counter is shared, N counts all sessions of either type. Example: first session 5 minutes (wait 1), second session 15 minutes (wait 5), third session 5 minutes (wait 3).
-- The cooldown is capped at the **maximum cooldown** setting (default 30 minutes, an assumption).
+Wait time is calculated using the shifted power-law simulator formula:
+$$W(n) = W_{\min} + a \cdot \left[(n + c)^p - c^p\right]$$
+
+- **Parameters:**
+  - $W_{\min} = 1.0\text{ min}$ (minimum waiting time)
+  - $a = 1.00$ (growth coefficient)
+  - $c = 2.5$ (starting offset)
+  - $p \in [1.20, 1.50]$: a random growth exponent picked uniformly after each session calculation.
+- **Session Duration Scaling:**
+  - **5-minute session**: Wait time is exactly $W(n)$ (in fractional minutes, evaluated to exact seconds).
+  - **15-minute session**: Wait time is $2 \times W(n)$ (in fractional minutes, evaluated to exact seconds).
+- **Exact Button Display (Option A)**:
+  The duration picker buttons display the exact calculated wait times formatted as minutes and seconds:
+  - `"5 minutes · then 2m 30s wait"`
+  - `"15 minutes · then 5m 00s wait"`
+- **Shared Counter**: $n$ counts all sessions of either type today ($1, 2, 3\dots$).
+- **No Maximum Cap**: The previous 30-minute cap has been removed; cooldown grows continuously with repeated opens to provide effective friction.
 
 ### 8.3 Phases and transitions (per restricted app)
 

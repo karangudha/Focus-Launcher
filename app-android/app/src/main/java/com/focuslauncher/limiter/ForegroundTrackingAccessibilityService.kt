@@ -259,14 +259,27 @@ class ForegroundTrackingAccessibilityService : AccessibilityService() {
                 val output = currentOutput ?: return
                 val packageName = foregroundPackage ?: return
                 val name = applicationName(packageName)
+                val nextSessionCount = output.state.sessionCount + 1
+                val p = LimiterEngine.randomExponent()
+                val wait5 = LimiterEngine.calculateWaitSeconds(5, nextSessionCount, p)
+                val wait15 = LimiterEngine.calculateWaitSeconds(15, nextSessionCount, p)
                 overlay.show(
                     LimiterOverlayContent(
                         appName = name,
                         mode = LimiterOverlayContent.Mode.DurationPicker,
                         sessionCount = output.state.sessionCount,
-                        maximumCooldownMinutes = maximumCooldownMinutes
+                        maximumCooldownMinutes = maximumCooldownMinutes,
+                        waitSeconds5Min = wait5,
+                        waitSeconds15Min = wait15
                     ),
-                    chooseDuration = { minutes -> scope.launch { eventMutex.withLock { reduce(LimiterEvent.DurationChosen(minutes), forcePersist = true) } } },
+                    chooseDuration = { minutes ->
+                        val chosenWaitSeconds = if (minutes == 5) wait5 else wait15
+                        scope.launch {
+                            eventMutex.withLock {
+                                reduce(LimiterEvent.DurationChosen(minutes, chosenWaitSeconds), forcePersist = true)
+                            }
+                        }
+                    },
                     neverMind = { scope.launch { eventMutex.withLock { neverMind() } } },
                     backToHome = { scope.launch { eventMutex.withLock { neverMind() } } }
                 )
